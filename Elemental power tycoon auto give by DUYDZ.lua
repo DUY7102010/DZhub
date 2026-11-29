@@ -397,14 +397,6 @@ end)
 -- ==========================================
 -- 6. UI BUILDER (BLACK & WHITE PRO)
 -- ==========================================
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "DZ_PRO_UI"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.IgnoreGuiInset = true
-ScreenGui.DisplayOrder = 999
-ScreenGui.Parent = PlayerGui
-
-local ToggleBtn = Instance.new("TextButton")
 local ToggleBtn = Instance.new("TextButton")
 ToggleBtn.Size = UDim2.new(0, 45, 0, 45)
 ToggleBtn.Position = UDim2.new(0, 15, 0.5, -22)
@@ -431,16 +423,6 @@ ToggleBtn.InputBegan:Connect(function(input)
         toggleDragMoved = false
         toggleDragStart = input.Position
         toggleStartPos = ToggleBtn.Position
-        
-        input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then
-                toggleDragging = false
-                -- Nếu không kéo (chỉ bấm) thì mới mở/đóng UI
-                if not toggleDragMoved then
-                    MainFrame.Visible = not MainFrame.Visible
-                end
-            end
-        end)
     end
 end)
 
@@ -451,6 +433,24 @@ ToggleBtn.InputChanged:Connect(function(input)
 end)
 
 UIS.InputChanged:Connect(function(input)
+    if input == toggleDragInput and toggleDragging then
+        local delta = input.Position - toggleDragStart
+        if math.abs(delta.X) > 10 or math.abs(delta.Y) > 10 then
+            toggleDragMoved = true
+        end
+        ToggleBtn.Position = UDim2.new(toggleStartPos.X.Scale, toggleStartPos.X.Offset + delta.X, toggleStartPos.Y.Scale, toggleStartPos.Y.Offset + delta.Y)
+    end
+end)
+
+ToggleBtn.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        toggleDragging = false
+        -- Nếu không kéo (chỉ bấm) thì mới mở/đóng UI
+        if not toggleDragMoved then
+            MainFrame.Visible = not MainFrame.Visible
+        end
+    end
+end)
     if input == toggleDragInput and toggleDragging then
         local delta = input.Position - toggleDragStart
         -- Di chuyển quá 10 pixel thì tính là kéo (không bấm)
