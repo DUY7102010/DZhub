@@ -619,54 +619,249 @@ local Pages = {}
 local ActivePage = nil
 
 local function CreateTab(name, order)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, -10, 0, 30)
-    btn.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
-    btn.Text = name
-    btn.TextColor3 = Color3.fromRGB(150, 150, 150)
-    btn.Font = Enum.Font.GothamMedium
-    btn.TextSize = 11
-    btn.BorderSizePixel = 0
-    btn.LayoutOrder = order
-    btn.Parent = TabBar
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
-    
-    local page = Instance.new("Frame")
-    page.Size = UDim2.new(1, -20, 1, -20)
-    page.Position = UDim2.new(0, 10, 0, 10)
-    page.BackgroundTransparency = 1
-    page.Visible = false
-    page.Parent = ContentArea
-    
-    Pages[name] = page
-    
-    btn.MouseButton1Click:Connect(function()
-        for _, p in pairs(Pages) do p.Visible = false end
-        page.Visible = true
-        ActivePage = name
-        for _, b in pairs(TabBar:GetChildren()) do
-            if b:IsA("TextButton") then
-                b.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
-                b.TextColor3 = Color3.fromRGB(150, 150, 150)
-            end
-        end
-        btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-        btn.TextColor3 = Color3.fromRGB(0, 0, 0)
-    end)
-    
-    if not ActivePage then
-        ActivePage = name
-        page.Visible = true
-        btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-        btn.TextColor3 = Color3.fromRGB(0, 0, 0)
-    end
+-- ==========================================
+-- 6. UI BUILDER (BLACK & WHITE PRO - CHUẨN KÉO THẢ)
+-- ==========================================
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Xóa UI cũ nếu chạy lại script để tránh trùng lặp
+if PlayerGui:FindFirstChild("DZ_PRO_UI") then
+	PlayerGui.DZ_PRO_UI:Destroy()
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "DZ_PRO_UI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.DisplayOrder = 999
+ScreenGui.Parent = PlayerGui
+
+-- KHUNG UI CHÍNH (Tạo trước để ToggleBtn tham chiếu an toàn)
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 420, 0, 280)
+MainFrame.Position = UDim2.new(0.5, -210, 0.5, -140)
+MainFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Visible = false
+MainFrame.Parent = ScreenGui
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 8)
+
+local MainStroke = Instance.new("UIStroke", MainFrame)
+MainStroke.Color = Color3.fromRGB(255, 255, 255)
+MainStroke.Thickness = 1
+MainStroke.Transparency = 0.5
+
+-- NÚT DZ (BẤM ĐỂ MỞ/ĐÓNG, KÉO ĐỂ DI CHUYỂN - HỖ TRỢ CẢ CHUỘT VÀ CẢM ỨNG)
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Name = "ToggleBtn"
+ToggleBtn.Size = UDim2.new(0, 45, 0, 45)
+ToggleBtn.Position = UDim2.new(0, 15, 0.5, -22)
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+ToggleBtn.Text = "DZ"
+ToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleBtn.Font = Enum.Font.GothamBlack
+ToggleBtn.TextSize = 14
+ToggleBtn.BorderSizePixel = 0
+ToggleBtn.Active = true
+ToggleBtn.Parent = ScreenGui
+Instance.new("UICorner", ToggleBtn).CornerRadius = UDim.new(1, 0)
+
+local ToggleStroke = Instance.new("UIStroke", ToggleBtn)
+ToggleStroke.Color = Color3.fromRGB(255, 255, 255)
+ToggleStroke.Thickness = 2
+
+local btnDragging = false
+local btnDragStart = Vector3.zero
+local btnStartPos = ToggleBtn.Position
+local btnMoved = false
+local activeBtnInput = nil
+
+ToggleBtn.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		btnDragging = true
+		btnMoved = false
+		btnDragStart = input.Position
+		btnStartPos = ToggleBtn.Position
+		activeBtnInput = input
+	end
+end)
+
+ToggleBtn.InputEnded:Connect(function(input)
+	if input == activeBtnInput then
+		if btnDragging and not btnMoved then
+			MainFrame.Visible = not MainFrame.Visible
+		end
+		btnDragging = false
+		activeBtnInput = nil
+	end
+end)
+
+-- Kéo thả khung UI chính (giữ vào thanh tiêu đề)
+local frameDragging = false
+local frameDragStart = Vector3.zero
+local frameStartPos = MainFrame.Position
+local activeFrameInput = nil
+
+local TitleBar = Instance.new("Frame")
+TitleBar.Name = "TitleBar"
+TitleBar.Size = UDim2.new(1, 0, 0, 35)
+TitleBar.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+TitleBar.BorderSizePixel = 0
+TitleBar.Active = true
+TitleBar.Parent = MainFrame
+Instance.new("UICorner", TitleBar).CornerRadius = UDim.new(0, 8)
+
+TitleBar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		frameDragging = true
+		frameDragStart = input.Position
+		frameStartPos = MainFrame.Position
+		activeFrameInput = input
+	end
+end)
+
+TitleBar.InputEnded:Connect(function(input)
+	if input == activeFrameInput then
+		frameDragging = false
+		activeFrameInput = nil
+	end
+end)
+
+-- Xử lý di chuyển chung qua UserInputService để không bị đứt quãng khi kéo nhanh
+UIS.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		if btnDragging and input == activeBtnInput then
+			local delta = input.Position - btnDragStart
+			if delta.Magnitude > 8 then
+				btnMoved = true
+			end
+			if btnMoved then
+				ToggleBtn.Position = UDim2.new(
+					btnStartPos.X.Scale,
+					btnStartPos.X.Offset + delta.X,
+					btnStartPos.Y.Scale,
+					btnStartPos.Y.Offset + delta.Y
+				)
+			end
+		end
+
+		if frameDragging and input == activeFrameInput then
+			local delta = input.Position - frameDragStart
+			MainFrame.Position = UDim2.new(
+				frameStartPos.X.Scale,
+				frameStartPos.X.Offset + delta.X,
+				frameStartPos.Y.Scale,
+				frameStartPos.Y.Offset + delta.Y
+			)
+		end
+	end
+end)
+
+local TitleText = Instance.new("TextLabel")
+TitleText.Size = UDim2.new(1, -80, 1, 0)
+TitleText.Position = UDim2.new(0, 15, 0, 0)
+TitleText.BackgroundTransparency = 1
+TitleText.Text = "DZ | ULTIMATE"
+TitleText.TextColor3 = Color3.fromRGB(255, 255, 255)
+TitleText.Font = Enum.Font.GothamBold
+TitleText.TextSize = 13
+TitleText.TextXAlignment = Enum.TextXAlignment.Left
+TitleText.Parent = TitleBar
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 25, 0, 25)
+CloseBtn.Position = UDim2.new(1, -30, 0, 5)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+CloseBtn.Text = "X"
+CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 12
+CloseBtn.BorderSizePixel = 0
+CloseBtn.Parent = TitleBar
+Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 4)
+CloseBtn.MouseButton1Click:Connect(function()
+	MainFrame.Visible = false
+end)
+
+-- THANH TAB VÀ NỘI DUNG
+local TabBar = Instance.new("Frame")
+TabBar.Size = UDim2.new(0, 120, 1, -45)
+TabBar.Position = UDim2.new(0, 10, 0, 40)
+TabBar.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+TabBar.BorderSizePixel = 0
+TabBar.Parent = MainFrame
+Instance.new("UICorner", TabBar).CornerRadius = UDim.new(0, 8)
+
+local TabLayout = Instance.new("UIListLayout", TabBar)
+TabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+TabLayout.Padding = UDim.new(0, 5)
+
+local ContentArea = Instance.new("Frame")
+ContentArea.Size = UDim2.new(1, -140, 1, -45)
+ContentArea.Position = UDim2.new(0, 130, 0, 40)
+ContentArea.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+ContentArea.BorderSizePixel = 0
+ContentArea.Parent = MainFrame
+Instance.new("UICorner", ContentArea).CornerRadius = UDim.new(0, 8)
+
+local Pages = {}
+local ActivePage = nil
+
+local function CreateTab(name, order)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -10, 0, 30)
+	btn.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+	btn.Text = name
+	btn.TextColor3 = Color3.fromRGB(150, 150, 150)
+	btn.Font = Enum.Font.GothamMedium
+	btn.TextSize = 11
+	btn.BorderSizePixel = 0
+	btn.LayoutOrder = order
+	btn.Parent = TabBar
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+
+	local page = Instance.new("Frame")
+	page.Size = UDim2.new(1, -20, 1, -20)
+	page.Position = UDim2.new(0, 10, 0, 10)
+	page.BackgroundTransparency = 1
+	page.Visible = false
+	page.Parent = ContentArea
+
+	Pages[name] = page
+
+	btn.MouseButton1Click:Connect(function()
+		for _, p in pairs(Pages) do
+			p.Visible = false
+		end
+		page.Visible = true
+		ActivePage = name
+		for _, b in pairs(TabBar:GetChildren()) do
+			if b:IsA("TextButton") then
+				b.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+				b.TextColor3 = Color3.fromRGB(150, 150, 150)
+			end
+		end
+		btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		btn.TextColor3 = Color3.fromRGB(0, 0, 0)
+	end)
+
+	if not ActivePage then
+		ActivePage = name
+		page.Visible = true
+		btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		btn.TextColor3 = Color3.fromRGB(0, 0, 0)
+	end
 end
 
 CreateTab("Movement", 1)
 CreateTab("ESP", 2)
 CreateTab("Combat", 3)
 CreateTab("Give Item", 4)
-
 -- ==========================================
 -- 7. POPULATE TABS (MOVEMENT, ESP, COMBAT)
 -- ==========================================
