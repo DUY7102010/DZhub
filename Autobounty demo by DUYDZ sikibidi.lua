@@ -1,168 +1,234 @@
 --[[
-    DZ BLOX FRUITS - AUTO COMBAT v4 (PHẦN 1/3)
+    DZ BLOX FRUITS - AUTO BOUNTY v8.5 (PHẦN 1/3)
+    Config + Fix Lag + Noclip + Targets
 ]]
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
-local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
-local VirtualInputManager = game:GetService("VirtualInputManager")
+local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
+-- ==========================================
+-- 1. CONFIG & STATE
+-- ==========================================
 local Config = {
     Hash = "203eed6e",
-    MaxRange = 2000,
     TargetHP = 7000,
-    MacroInterval = 7,
-    
+    FlySpeed = 150,
+    BoostSpeed = 350,
+    MinDistance = 40,
+    CinematicDuration = 5,
     AutoCombat = false,
+    LockCam = false,
     Noclip = false,
-    Fly = false,
-    NoStun = false,
-    NoHurtCam = false,
-    FixLag = false,
-    
-    Speed = 16,
-    Jump = 50,
-    FlySpeed = 5,
-    
-    Macro = {
-        Slot1 = {Z=true, X=true, C=true, V=false},
-        Slot2 = {Z=true, X=true, C=true, V=true},
-        Slot3 = {Z=true, X=true, C=false, V=false},
-        Slot4 = {Z=true, X=true, C=false, V=false}
-    }
+    OrbitAngle = 0,
+    OrbitSpeed = 12,
+    OrbitBobbing = 5,
+    DodgeDistance = 150,
+    DodgeDuration = 2,
+    DodgeOrbitRadius = 150,
+    DodgeOrbitSpeed = 20,
 }
 
 local Targets = {}
 local CurrentTarget = nil
-local FlyBV, FlyBG, FlyConn = nil, nil, nil
-local OriginalLighting = {
-    Brightness = Lighting.Brightness, 
-    GlobalShadows = Lighting.GlobalShadows, 
-    EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale
+local TargetIndex = 1
+local BV, BG = nil, nil
+local IsCinematic = false
+local CinematicStartTime = 0
+local StartCamPos = Vector3.zero
+local DodgeCooldown = 0
+local defaultCamType = Workspace.CurrentCamera.CameraType
+
+local DodgeState = {
+    Active = false,
+    EndTime = 0,
+    CenterPoint = nil,
+    Angle = 0,
 }
 
 -- ==========================================
--- HÀM GLOBAL (ĐỂ UI GỌI ĐƯỢC)
+-- 2. EXTREME FIX LAG (MỜ ẢO)
 -- ==========================================
-function ToggleFly()
-    if Config.Fly then
-        local char = LocalPlayer.Character
-        if char and char:FindFirstChild("HumanoidRootPart") then
-            local hrp = char.HumanoidRootPart
-            FlyBV = Instance.new("BodyVelocity")
-            FlyBV.Name = "FlyBV"
-            FlyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-            FlyBV.Velocity = Vector3.zero
-            FlyBV.Parent = hrp
-            
-            FlyBG = Instance.new("BodyGyro")
-            FlyBG.Name = "FlyBG"
-            FlyBG.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
-            FlyBG.P = 1000
-            FlyBG.D = 50
-            FlyBG.Parent = hrp
-            
-            FlyConn = RunService.RenderStepped:Connect(function()
-                if not Config.Fly then return end
-                local cam = Workspace.CurrentCamera
-                local moveDir = Vector3.zero
-                if UIS:IsKeyDown(Enum.KeyCode.W) then moveDir = moveDir + cam.CFrame.LookVector end
-                if UIS:IsKeyDown(Enum.KeyCode.S) then moveDir = moveDir - cam.CFrame.LookVector end
-                if UIS:IsKeyDown(Enum.KeyCode.A) then moveDir = moveDir - cam.CFrame.RightVector end
-                if UIS:IsKeyDown(Enum.KeyCode.D) then moveDir = moveDir + cam.CFrame.RightVector end
-                if UIS:IsKeyDown(Enum.KeyCode.Space) then moveDir = moveDir + Vector3.new(0,1,0) end
-                if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then moveDir = moveDir - Vector3.new(0,1,0) end
-                
-                if moveDir.Magnitude > 0 then 
-                    FlyBV.Velocity = moveDir.Unit * (Config.FlySpeed * 10)
-                else 
-                    FlyBV.Velocity = Vector3.zero 
-                end
-                FlyBG.CFrame = cam.CFrame
-            end)
-        end
-    else
-        if FlyBV then FlyBV:Destroy() FlyBV = nil end
-        if FlyBG then FlyBG:Destroy() FlyBG = nil end
-        if FlyConn then FlyConn:Disconnect() FlyConn = nil end
-    end
-end
+local FixLagEnabled = false
 
-function ToggleFixLag()
-    if Config.FixLag then
-        Lighting.Brightness = 0
+local function ExtremeFixLag()
+    pcall(function()
+        Lighting.Brightness = 0.5
+        Lighting.ClockTime = 14
         Lighting.GlobalShadows = false
         Lighting.EnvironmentDiffuseScale = 0
-        for _, obj in pairs(Workspace:GetDescendants()) do
-            if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Smoke") or obj:IsA("Fire") then 
-                obj.Enabled = false 
+        Lighting.EnvironmentSpecularScale = 0
+        Lighting.FogEnd = 800
+        Lighting.FogStart = 100
+        Lighting.FogColor = Color3.fromRGB(180, 180, 200)
+        Lighting.OutdoorAmbient = Color3.fromRGB(150, 150, 170)
+        Lighting.Ambient = Color3.fromRGB(120, 120, 140)
+        Lighting.ShadowSoftness = 0
+    end)
+
+    pcall(function()
+        if Workspace:FindFirstChild("Terrain") then Workspace.Terrain:Clear() end
+    end)
+
+    for _, v in pairs(Lighting:GetChildren()) do
+        if v:IsA("BloomEffect") or v:IsA("BlurEffect")
+           or v:IsA("SunRaysEffect") or v:IsA("DepthOfFieldEffect") then
+            pcall(function() v:Destroy() end)
+        end
+    end
+
+    if not Workspace:FindFirstChild("DZ_Baseplate") then
+        local plate = Instance.new("Part")
+        plate.Name = "DZ_Baseplate"
+        plate.Size = Vector3.new(10000, 20, 10000)
+        plate.Position = Vector3.new(0, -10, 0)
+        plate.Anchored = true
+        plate.CanCollide = true
+        plate.Material = Enum.Material.SmoothPlastic
+        plate.Color = Color3.fromRGB(80, 80, 100)
+        plate.Transparency = 0.5
+        plate.Parent = Workspace
+    end
+
+    for _, obj in pairs(Workspace:GetDescendants()) do
+        if obj:IsA("BasePart") then
+            local isModel = obj:FindFirstAncestorOfClass("Model")
+            local hasHumanoid = isModel and isModel:FindFirstChildOfClass("Humanoid")
+            local isCharacter = obj.Parent and obj.Parent:FindFirstChildOfClass("Humanoid")
+
+            if not hasHumanoid and not isCharacter and obj.Name ~= "DZ_Baseplate" then
+                pcall(function()
+                    if obj.Size.Magnitude < 20 or not obj.CanCollide then
+                        obj.Transparency = 0.95
+                        obj.CanCollide = false
+                        obj.CastShadow = false
+                        obj.Material = Enum.Material.SmoothPlastic
+                    else
+                        obj.Transparency = 0.85
+                        obj.CastShadow = false
+                        obj.Material = Enum.Material.SmoothPlastic
+                        obj.Reflectance = 0
+                    end
+                    obj.Color = Color3.fromRGB(80, 80, 110)
+                end)
             end
-            if obj:IsA("Decal") or obj:IsA("Texture") then 
-                obj.Transparency = 1 
+        elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Smoke") or
+               obj:IsA("Fire") or obj:IsA("Sparkles") or obj:IsA("Explosion") or
+               obj:IsA("Beam") or obj:IsA("Highlight") or obj:IsA("Decal") or
+               obj:IsA("Texture") or obj:IsA("SurfaceAppearance") or obj:IsA("PointLight") or
+               obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+            if not obj:FindFirstAncestorOfClass("ScreenGui") then
+                pcall(function() obj:Destroy() end)
+            end
+        elseif obj:IsA("MeshPart") or obj:IsA("UnionOperation") or obj:IsA("NegateOperation") then
+            local isModel = obj:FindFirstAncestorOfClass("Model")
+            local hasHumanoid = isModel and isModel:FindFirstChildOfClass("Humanoid")
+            if not hasHumanoid then
+                pcall(function()
+                    obj.Transparency = 0.9
+                    obj.CastShadow = false
+                end)
             end
         end
-    else
-        Lighting.Brightness = OriginalLighting.Brightness
-        Lighting.GlobalShadows = OriginalLighting.GlobalShadows
-        Lighting.EnvironmentDiffuseScale = OriginalLighting.EnvironmentDiffuseScale
     end
+
+    print("[DZ] Fix Lag: Map đã thành mờ ảo!")
 end
+
+task.spawn(function()
+    task.wait(1)
+    FixLagEnabled = true
+    ExtremeFixLag()
+end)
+
+task.spawn(function()
+    while task.wait(10) do
+        if FixLagEnabled then
+            pcall(ExtremeFixLag)
+        end
+    end
+end)
+
 -- ==========================================
--- 2. TARGETING & COMBAT (SILENT HIT)
+-- 3. NOCLIP & TÌM ĐỊCH
 -- ==========================================
-local function GetTargets()
+RunService.Stepped:Connect(function()
+    if Config.Noclip and LocalPlayer.Character then
+        for _, v in pairs(LocalPlayer.Character:GetDescendants()) do
+            if v:IsA("BasePart") and v.CanCollide then v.CanCollide = false end
+        end
+    end
+end)
+
+local function UpdateTargets()
     local valid = {}
     local myHRP = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    if not myHRP then return valid end
-    
+    if not myHRP then return end
+
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
             local hum = p.Character:FindFirstChildOfClass("Humanoid")
-            -- Check HP > TargetHP và không có ForceField
             if hum and hum.Health > Config.TargetHP and not p.Character:FindFirstChildOfClass("ForceField") then
                 table.insert(valid, p)
             end
         end
     end
-    
-    -- Sắp xếp theo khoảng cách gần nhất
-    table.sort(valid, function(a, b)
-        return (a.Character.HumanoidRootPart.Position - myHRP.Position).Magnitude < (b.Character.HumanoidRootPart.Position - myHRP.Position).Magnitude
-    end)
-    return valid
-end
 
+    table.sort(valid, function(a, b)
+        return (a.Character.HumanoidRootPart.Position - myHRP.Position).Magnitude <
+               (b.Character.HumanoidRootPart.Position - myHRP.Position).Magnitude
+    end)
+    Targets = valid
+
+    if not CurrentTarget or not CurrentTarget.Character or not CurrentTarget.Character:FindFirstChild("Humanoid")
+       or CurrentTarget.Character.Humanoid.Health <= 0 then
+        if #Targets > 0 then
+            CurrentTarget = Targets[1]
+            TargetIndex = 1
+            if Config.AutoCombat and Config.LockCam then StartCinematic() end
+        else
+            CurrentTarget = nil
+        end
+    end
+end
+--[[
+    DZ BLOX FRUITS - AUTO BOUNTY v8.5 (PHẦN 2/3)
+    Combat + Dodge + Fly + Camera + Logic
+]]
+
+-- ==========================================
+-- 4. COMBAT
+-- ==========================================
 local lastAttack = 0
 local function SilentHit()
-    if not Config.AutoCombat or not CurrentTarget then return end
-    
+    if not Config.AutoCombat or not CurrentTarget or not CurrentTarget.Character then return end
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    local targetHRP = CurrentTarget.Character and CurrentTarget.Character:FindFirstChild("HumanoidRootPart")
+    local targetHRP = CurrentTarget.Character:FindFirstChild("HumanoidRootPart")
     if not hrp or not targetHRP then return end
-    
-    -- Check khoảng cách
-    if (targetHRP.Position - hrp.Position).Magnitude > Config.MaxRange then return end
-    
-    -- Phải đang cầm Tool mới đánh
+
     local tool = char:FindFirstChildOfClass("Tool")
+    if not tool then
+        local backpack = LocalPlayer:FindFirstChild("Backpack")
+        tool = backpack and backpack:FindFirstChildOfClass("Tool")
+    end
     if not tool then return end
-    
-    local ReplicatedStorage = game:GetService("ReplicatedStorage")
-    local Net = ReplicatedStorage:FindFirstChild("Modules") and ReplicatedStorage.Modules:FindFirstChild("Net")
+
+    local Modules = ReplicatedStorage:FindFirstChild("Modules")
+    if not Modules then return end
+    local Net = Modules:FindFirstChild("Net")
     if not Net then return end
-    
     local RegisterHit = Net:FindFirstChild("RE/RegisterHit")
     local RegisterAttack = Net:FindFirstChild("RE/RegisterAttack")
-    
+
     if RegisterHit and RegisterAttack then
-        local now = tick()
-        -- Tốc độ đánh (chỉnh 0.15 để tránh lag/kick)
-        if now - lastAttack >= 0.15 then
-            lastAttack = now
+        if tick() - lastAttack >= 0.15 then
+            lastAttack = tick()
             pcall(function()
                 RegisterHit:FireServer(targetHRP, {}, nil, Config.Hash)
                 RegisterAttack:FireServer(0.5, 1)
@@ -172,185 +238,223 @@ local function SilentHit()
 end
 
 -- ==========================================
--- 3. MACRO BẤM Z/X/C/V
+-- 5. DODGE
 -- ==========================================
-local function PressKey(keyCode)
-    pcall(function()
-        VirtualInputManager:SendKeyEvent(true, keyCode, false, game)
-        task.wait(0.05)
-        VirtualInputManager:SendKeyEvent(false, keyCode, false, game)
-    end)
-end
+local lastHealth = 0
+local function CheckDodge()
+    if not Config.AutoCombat then return end
+    local char = LocalPlayer.Character
+    if not char or not char:FindFirstChild("Humanoid") then return end
+    local hum = char.Humanoid
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
 
-local function SwitchSlot(slotNumber)
-    local keyName = slotNumber == 1 and "One" or slotNumber == 2 and "Two" or slotNumber == 3 and "Three" or "Four"
-    PressKey(Enum.KeyCode[keyName])
-    task.wait(0.2) -- Chờ tool chuyển
-end
-
-local function RunMacroCycle()
-    if not Config.AutoCombat or not CurrentTarget then return end
-    
-    -- Luôn bắt đầu bằng việc chuyển về Slot 1
-    SwitchSlot(1)
-    task.wait(0.1)
-    
-    -- Spam skill các slot phụ (2, 3, 4)
-    for i = 2, 4 do
-        if not Config.AutoCombat then break end
-        SwitchSlot(i)
-        
-        local conf = Config.Macro["Slot" .. i]
-        if conf.Z then PressKey(Enum.KeyCode.Z) end
-        if conf.X then PressKey(Enum.KeyCode.X) end
-        if conf.C then PressKey(Enum.KeyCode.C) end
-        if conf.V then PressKey(Enum.KeyCode.V) end
-        
-        task.wait(0.3)
+    if DodgeState.Active then
+        if tick() >= DodgeState.EndTime then
+            DodgeState.Active = false
+            DodgeState.CenterPoint = nil
+            print("[Dodge] Hết 2s → fly vào lại")
+        end
+        lastHealth = hum.Health
+        return
     end
-    
-    -- Quay lại Slot 1 và spam Z/X/C (Võ/Melee)
-    SwitchSlot(1)
-    local conf1 = Config.Macro.Slot1
-    if conf1.Z then PressKey(Enum.KeyCode.Z) end
-    if conf1.X then PressKey(Enum.KeyCode.X) end
-    if conf1.C then PressKey(Enum.KeyCode.C) end
+
+    if hum.Health < lastHealth and tick() > DodgeCooldown then
+        local targetHRP = CurrentTarget and CurrentTarget.Character and CurrentTarget.Character:FindFirstChild("HumanoidRootPart")
+        if targetHRP then
+            local dir = (hrp.Position - targetHRP.Position)
+            if dir.Magnitude < 0.1 then dir = Vector3.new(1, 0, 0) end
+            dir = dir.Unit
+
+            local tpPos = targetHRP.Position + dir * Config.DodgeDistance + Vector3.new(0, 30, 0)
+            hrp.CFrame = CFrame.new(tpPos)
+
+            DodgeState.CenterPoint = targetHRP.Position
+            DodgeState.Angle = math.atan2(dir.Z, dir.X)
+
+            DodgeState.Active = true
+            DodgeState.EndTime = tick() + Config.DodgeDuration
+            DodgeCooldown = tick() + Config.DodgeDuration + 1
+
+            if BV then BV.Velocity = Vector3.zero end
+            print("[Dodge] TP", Config.DodgeDistance, "studs | xoay quanh target")
+        end
+    end
+    lastHealth = hum.Health
 end
 
 -- ==========================================
--- 4. VÒNG LẶP CHÍNH (HEARTBEAT & MACRO)
+-- 6. FLY & CAMERA
 -- ==========================================
-RunService.Heartbeat:Connect(function()
-    -- Cập nhật mục tiêu
-    Targets = GetTargets()
-    CurrentTarget = Targets[1]
-    
-    -- Bắn Silent Hit
+function InitFly()
+    local char = LocalPlayer.Character
+    if char and char:FindFirstChild("HumanoidRootPart") then
+        local hrp = char.HumanoidRootPart
+
+        if BV then BV:Destroy() end
+        if BG then BG:Destroy() end
+
+        BV = Instance.new("BodyVelocity")
+        BV.Name = "AutoFlyBV"
+        BV.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+        BV.Velocity = Vector3.zero
+        BV.Parent = hrp
+
+        BG = Instance.new("BodyGyro")
+        BG.Name = "AutoFlyBG"
+        BG.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+        BG.P = 10000
+        BG.D = 100
+        BG.Parent = hrp
+    end
+end
+
+local function StopFly()
+    local char = LocalPlayer.Character
+    if char and char:FindFirstChildOfClass("Humanoid") then char.Humanoid.PlatformStand = false end
+    if BV then BV:Destroy() BV = nil end
+    if BG then BG:Destroy() BG = nil end
+end
+
+function StartCinematic()
+    if not CurrentTarget then return end
+    IsCinematic = true
+    CinematicStartTime = tick()
+    StartCamPos = Workspace.CurrentCamera.CFrame.Position
+    Workspace.CurrentCamera.CameraType = Enum.CameraType.Scriptable
+end
+
+-- ==========================================
+-- 7. LOGIC CHÍNH
+-- ==========================================
+RunService.Heartbeat:Connect(function(dt)
+    UpdateTargets()
     SilentHit()
-    
-    -- Logic Movement & No Stun
-    if LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid") then
-        local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-        
-        if hum.WalkSpeed ~= Config.Speed then hum.WalkSpeed = Config.Speed end
-        if hum.JumpPower ~= Config.Jump then hum.JumpPower = Config.Jump end
-        
-        if Config.NoStun then
-            hum.PlatformStand = false
-            if hum:GetState() == Enum.HumanoidStateType.Ragdoll then 
-                hum:ChangeState(Enum.HumanoidStateType.Running) 
-            end
-        end
-    end
-end)
+    CheckDodge()
 
-RunService.Stepped:Connect(function()
-    -- Noclip
-    if Config.Noclip and LocalPlayer.Character then
-        for _, v in pairs(LocalPlayer.Character:GetDescendants()) do
-            if v:IsA("BasePart") and v.CanCollide then 
-                v.CanCollide = false 
-            end
-        end
-    end
-end)
-
--- Vòng lặp Macro (Chạy 5-10s một lần)
-task.spawn(function()
-    while task.wait(0.5) do
-        if Config.AutoCombat and CurrentTarget then
-            RunMacroCycle()
-            -- Nghỉ ngẫu nhiên từ 5 đến 10 giây
-            task.wait(Config.MacroInterval + math.random(-2, 2))
-        end
-    end
-end)
--- ==========================================
--- 5. ESP (CHAMS & PREDICTION)
--- ==========================================
-local DrawingAPI = Drawing
-local PredictLine, PredictDot, CurrentHighlight
-
-if DrawingAPI then
-    PredictLine = DrawingAPI.new("Line")
-    PredictLine.Thickness = 2
-    PredictLine.Color = Color3.fromRGB(255, 50, 50)
-    PredictLine.Transparency = 0.5
-    PredictLine.Visible = false
-    
-    PredictDot = DrawingAPI.new("Circle")
-    PredictDot.Thickness = 1
-    PredictDot.Radius = 6
-    PredictDot.Color = Color3.fromRGB(255, 50, 50)
-    PredictDot.Filled = true
-    PredictDot.Transparency = 0.5
-    PredictDot.Visible = false
-end
-
--- Hàm cập nhật ESP và UI Info (Chạy mỗi Frame)
-RunService.RenderStepped:Connect(function()
-    -- 1. Cập nhật Chams (Highlight)
     if Config.AutoCombat and CurrentTarget and CurrentTarget.Character then
-        if CurrentHighlight and CurrentHighlight.Adornee ~= CurrentTarget.Character then 
-            CurrentHighlight:Destroy() 
-            CurrentHighlight = nil 
-        end
-        if not CurrentHighlight then
-            CurrentHighlight = Instance.new("Highlight")
-            CurrentHighlight.Adornee = CurrentTarget.Character
-            CurrentHighlight.FillColor = Color3.fromRGB(255, 50, 50)
-            CurrentHighlight.FillTransparency = 0.6
-            CurrentHighlight.OutlineColor = Color3.fromRGB(255, 0, 0)
-            CurrentHighlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-            CurrentHighlight.Parent = game:GetService("CoreGui")
-        end
-    else
-        if CurrentHighlight then CurrentHighlight:Destroy() CurrentHighlight = nil end
-    end
+        local char = LocalPlayer.Character
+        local targetHRP = CurrentTarget.Character:FindFirstChild("HumanoidRootPart")
 
-    -- 2. Cập nhật Prediction Line (Đường đoán trước)
-    if DrawingAPI and PredictLine and PredictDot then
-        if Config.AutoCombat and CurrentTarget and CurrentTarget.Character then
-            local myHRP = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-            local targetHRP = CurrentTarget.Character:FindFirstChild("HumanoidRootPart")
-            
-            if myHRP and targetHRP then
-                -- Tính toán vị trí tương lai dựa trên ping
-                local ping = LocalPlayer:GetNetworkPing() * 2
-                local predictPos = targetHRP.Position + (targetHRP.AssemblyLinearVelocity * ping)
-                
-                local cam = Workspace.CurrentCamera
-                local myScreen, myOn = cam:WorldToViewportPoint(myHRP.Position)
-                local tScreen, tOn = cam:WorldToViewportPoint(predictPos)
-                
-                if myOn and tOn then
-                    PredictLine.From = Vector2.new(myScreen.X, myScreen.Y)
-                    PredictLine.To = Vector2.new(tScreen.X, tScreen.Y)
-                    PredictLine.Visible = true
-                    PredictDot.Position = Vector2.new(tScreen.X, tScreen.Y)
-                    PredictDot.Visible = true
+        if char and char:FindFirstChild("HumanoidRootPart") and targetHRP then
+            local myHRP = char.HumanoidRootPart
+            local hum = char:FindFirstChildOfClass("Humanoid")
+
+            if hum then hum.PlatformStand = true end
+
+            -- ⚡ DODGE: xoay tròn quanh target ở bán kính 150
+            if DodgeState.Active and DodgeState.CenterPoint then
+                if not BV or not BV.Parent then InitFly() end
+                if BV and BG then
+                    DodgeState.CenterPoint = targetHRP.Position
+                    DodgeState.Angle = DodgeState.Angle + dt * Config.DodgeOrbitSpeed
+
+                    local radius = Config.DodgeOrbitRadius
+                    local cx = DodgeState.CenterPoint.X + math.cos(DodgeState.Angle) * radius
+                    local cz = DodgeState.CenterPoint.Z + math.sin(DodgeState.Angle) * radius
+                    local cy = DodgeState.CenterPoint.Y + 30
+                    local orbitPos = Vector3.new(cx, cy, cz)
+
+                    local dir = orbitPos - myHRP.Position
+                    if dir.Magnitude > 0.5 then
+                        BV.Velocity = dir.Unit * math.min(dir.Magnitude * 5, Config.BoostSpeed * 2)
+                    else
+                        BV.Velocity = Vector3.zero
+                    end
+                    BG.CFrame = CFrame.lookAt(myHRP.Position, DodgeState.CenterPoint)
+                end
+                return
+            end
+
+            if not BV or not BV.Parent then InitFly() end
+
+            if BV and BG then
+                local dir = targetHRP.Position - myHRP.Position
+                local dist = dir.Magnitude
+
+                if dist > 0.1 then
+                    local currentSpeed = Config.FlySpeed
+                    if dist <= 200 then currentSpeed = Config.BoostSpeed end
+
+                    if IsCinematic then
+                        BV.Velocity = dir.Unit * currentSpeed
+                        BG.CFrame = CFrame.lookAt(myHRP.Position, targetHRP.Position)
+                    else
+                        if dist > Config.MinDistance then
+                            BV.Velocity = dir.Unit * currentSpeed
+                            BG.CFrame = CFrame.lookAt(myHRP.Position, targetHRP.Position)
+                        else
+                            -- ⚡ ORBIT TRÒN 40 studs
+                            local speedFactor = 1 + math.sin(tick() * 8) * 0.5
+                            Config.OrbitAngle = Config.OrbitAngle + (dt * Config.OrbitSpeed * speedFactor)
+                            local radius = Config.MinDistance
+                            local offsetX = math.cos(Config.OrbitAngle) * radius
+                            local offsetZ = math.sin(Config.OrbitAngle) * radius
+                            local offsetY = math.sin(Config.OrbitAngle * 2) * Config.OrbitBobbing
+
+                            local orbitPos = targetHRP.Position + Vector3.new(offsetX, offsetY, offsetZ)
+                            local orbitDir = orbitPos - myHRP.Position
+
+                            if orbitDir.Magnitude > 0.1 then
+                                BV.Velocity = orbitDir.Unit * currentSpeed
+                            end
+                            BG.CFrame = CFrame.lookAt(myHRP.Position, targetHRP.Position)
+                        end
+                    end
                 else
-                    PredictLine.Visible = false
-                    PredictDot.Visible = false
+                    BV.Velocity = Vector3.zero
                 end
             end
-        else
-            PredictLine.Visible = false
-            PredictDot.Visible = false
         end
+    else
+        StopFly()
     end
 end)
 
 -- ==========================================
--- 6. XÂY DỰNG GIAO DIỆN UI
+-- 8. CAMERA
+-- ==========================================
+RunService.RenderStepped:Connect(function()
+    local cam = Workspace.CurrentCamera
+    if not Config.LockCam or not Config.AutoCombat or not CurrentTarget or not CurrentTarget.Character then
+        IsCinematic = false
+        if cam.CameraType ~= defaultCamType then
+            cam.CameraType = defaultCamType
+        end
+        return
+    end
+
+    local targetHRP = CurrentTarget.Character:FindFirstChild("HumanoidRootPart")
+    if not targetHRP then return end
+
+    cam.CameraType = Enum.CameraType.Scriptable
+    local targetPos = targetHRP.Position
+
+    if IsCinematic then
+        local camTargetPos = targetPos - targetHRP.CFrame.LookVector * 15 + Vector3.new(0, 8, 0)
+        local elapsed = tick() - CinematicStartTime
+        local alpha = math.clamp(elapsed / Config.CinematicDuration, 0, 1)
+        local currentCamPos = StartCamPos:Lerp(camTargetPos, alpha)
+        cam.CFrame = CFrame.new(currentCamPos, targetPos)
+        if alpha >= 1 then IsCinematic = false end
+    else
+        local followPos = targetHRP.CFrame * CFrame.new(0, 5, 15)
+        cam.CFrame = cam.CFrame:Lerp(followPos, 0.3)
+    end
+end)
+--[[
+    DZ BLOX FRUITS - AUTO BOUNTY v8.5 (PHẦN 3/3)
+    UI + Update Loop + Cleanup
+]]
+
+-- ==========================================
+-- 9. UI
 -- ==========================================
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "DZ_AutoCombat_UI"
 ScreenGui.ResetOnSpawn = false
-ScreenGui.IgnoreGuiInset = true
-ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+ScreenGui.Parent = PlayerGui
 
--- Nút Toggle Nhỏ
 local ToggleBtn = Instance.new("TextButton")
 ToggleBtn.Size = UDim2.new(0, 45, 0, 45)
 ToggleBtn.Position = UDim2.new(0, 20, 0.5, -22)
@@ -359,55 +463,45 @@ ToggleBtn.Text = "⚡"
 ToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 ToggleBtn.Font = Enum.Font.GothamBold
 ToggleBtn.TextSize = 20
-ToggleBtn.BorderSizePixel = 0
 ToggleBtn.Parent = ScreenGui
 Instance.new("UICorner", ToggleBtn).CornerRadius = UDim.new(1, 0)
 local Stroke = Instance.new("UIStroke", ToggleBtn)
 Stroke.Color = Color3.fromRGB(255, 50, 50)
 Stroke.Thickness = 2
 
--- Bảng Chính
 local MainFrame = Instance.new("Frame")
-MainFrame.Size = UDim2.new(0, 300, 0, 380)
-MainFrame.Position = UDim2.new(0.5, -150, 0.5, -190)
+MainFrame.Size = UDim2.new(0, 320, 0, 450)
+MainFrame.Position = UDim2.new(0.5, -160, 0.5, -225)
 MainFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
 MainFrame.BorderSizePixel = 0
-MainFrame.Active = true
 MainFrame.Visible = false
 MainFrame.Parent = ScreenGui
 Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 8)
 
--- Thanh Tiêu Đề
+local UIScale = Instance.new("UIScale")
+UIScale.Scale = 0.8
+UIScale.Parent = MainFrame
+
 local TitleBar = Instance.new("Frame")
 TitleBar.Size = UDim2.new(1, 0, 0, 35)
 TitleBar.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
 TitleBar.Parent = MainFrame
 Instance.new("UICorner", TitleBar).CornerRadius = UDim.new(0, 8)
 local TitleText = Instance.new("TextLabel")
-TitleText.Size = UDim2.new(1, -40, 1, 0)
-TitleText.Position = UDim2.new(0, 10, 0, 0)
-TitleText.BackgroundTransparency = 1
-TitleText.Text = "⚡ AUTO COMBAT v4"
-TitleText.TextColor3 = Color3.fromRGB(255, 255, 255)
-TitleText.Font = Enum.Font.GothamBold
-TitleText.TextSize = 12
-TitleText.TextXAlignment = Enum.TextXAlignment.Left
-TitleText.Parent = TitleBar
+TitleText.Size = UDim2.new(1, -40, 1, 0); TitleText.Position = UDim2.new(0, 10, 0, 0)
+TitleText.BackgroundTransparency = 1; TitleText.Text = "⚡ AUTO BOUNTY v8.5"
+TitleText.TextColor3 = Color3.fromRGB(255, 255, 255); TitleText.Font = Enum.Font.GothamBold; TitleText.TextSize = 12
+TitleText.TextXAlignment = Enum.TextXAlignment.Left; TitleText.Parent = TitleBar
 
 local CloseBtn = Instance.new("TextButton")
-CloseBtn.Size = UDim2.new(0, 25, 0, 25)
-CloseBtn.Position = UDim2.new(1, -30, 0, 5)
-CloseBtn.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
-CloseBtn.Text = "X"
-CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-CloseBtn.Font = Enum.Font.GothamBold
-CloseBtn.BorderSizePixel = 0
+CloseBtn.Size = UDim2.new(0, 25, 0, 25); CloseBtn.Position = UDim2.new(1, -30, 0, 5)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(255, 50, 50); CloseBtn.Text = "X"
+CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255); CloseBtn.Font = Enum.Font.GothamBold; CloseBtn.BorderSizePixel = 0
 CloseBtn.Parent = TitleBar
 Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 4)
 CloseBtn.MouseButton1Click:Connect(function() MainFrame.Visible = false end)
 ToggleBtn.MouseButton1Click:Connect(function() MainFrame.Visible = not MainFrame.Visible end)
 
--- Kéo Thả UI
 local dragging, dragInput, dragStart, startPos
 TitleBar.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -415,9 +509,7 @@ TitleBar.InputBegan:Connect(function(input)
         input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then dragging = false end end)
     end
 end)
-TitleBar.InputChanged:Connect(function(input) 
-    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end 
-end)
+TitleBar.InputChanged:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end end)
 UIS.InputChanged:Connect(function(input)
     if input == dragInput and dragging then
         local delta = input.Position - dragStart
@@ -425,7 +517,6 @@ UIS.InputChanged:Connect(function(input)
     end
 end)
 
--- Nút Bật/Tắt Combat
 local StartBtn = Instance.new("TextButton")
 StartBtn.Size = UDim2.new(0.45, 0, 0, 30); StartBtn.Position = UDim2.new(0.03, 0, 0, 45)
 StartBtn.BackgroundColor3 = Color3.fromRGB(0, 200, 0); StartBtn.Text = "START"; StartBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -438,103 +529,200 @@ StopBtn.BackgroundColor3 = Color3.fromRGB(200, 0, 0); StopBtn.Text = "STOP"; Sto
 StopBtn.Font = Enum.Font.GothamBold; StopBtn.Parent = MainFrame
 Instance.new("UICorner", StopBtn).CornerRadius = UDim.new(0, 4)
 
-StartBtn.MouseButton1Click:Connect(function() Config.AutoCombat = true StartBtn.BackgroundColor3 = Color3.fromRGB(0, 255, 0) end)
-StopBtn.MouseButton1Click:Connect(function() Config.AutoCombat = false StartBtn.BackgroundColor3 = Color3.fromRGB(0, 200, 0) end)
+StartBtn.MouseButton1Click:Connect(function()
+    Config.AutoCombat = true; Config.Noclip = true; StartBtn.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+    task.spawn(ExtremeFixLag)
+    if CurrentTarget and Config.LockCam then StartCinematic() end
+end)
 
--- Bảng Thông Tin Target
+StopBtn.MouseButton1Click:Connect(function()
+    Config.AutoCombat = false; Config.Noclip = false; IsCinematic = false
+    DodgeState.Active = false
+    DodgeState.CenterPoint = nil
+    StopFly(); Workspace.CurrentCamera.CameraType = defaultCamType
+    StartBtn.BackgroundColor3 = Color3.fromRGB(0, 200, 0)
+end)
+
 local InfoFrame = Instance.new("Frame")
-InfoFrame.Size = UDim2.new(0.94, 0, 0, 60); InfoFrame.Position = UDim2.new(0.03, 0, 0, 85)
+InfoFrame.Size = UDim2.new(0.94, 0, 0, 65); InfoFrame.Position = UDim2.new(0.03, 0, 0, 85)
 InfoFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 25); InfoFrame.Parent = MainFrame
 Instance.new("UICorner", InfoFrame).CornerRadius = UDim.new(0, 6)
 
-local TargetLabel = Instance.new("TextLabel")
-TargetLabel.Size = UDim2.new(1, -10, 1, 0); TargetLabel.Position = UDim2.new(0, 5, 0, 0)
-TargetLabel.BackgroundTransparency = 1; TargetLabel.Text = "🎯 TARGET: None"
-TargetLabel.TextColor3 = Color3.fromRGB(255, 255, 255); TargetLabel.Font = Enum.Font.Gotham
-TargetLabel.TextSize = 11; TargetLabel.TextXAlignment = Enum.TextXAlignment.Left; TargetLabel.TextYAlignment = Enum.TextYAlignment.Top
-TargetLabel.Parent = InfoFrame
+local AvatarFrame = Instance.new("Frame")
+AvatarFrame.Size = UDim2.new(0, 50, 0, 50); AvatarFrame.Position = UDim2.new(0, 5, 0, 7)
+AvatarFrame.BackgroundColor3 = Color3.fromRGB(50, 50, 50); AvatarFrame.Parent = InfoFrame
+Instance.new("UICorner", AvatarFrame).CornerRadius = UDim.new(0, 4)
 
-RunService.RenderStepped:Connect(function()
-    if CurrentTarget and CurrentTarget.Character then
-        local hum = CurrentTarget.Character:FindFirstChildOfClass("Humanoid")
-        local hrp = CurrentTarget.Character:FindFirstChild("HumanoidRootPart")
-        if hum and hrp and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
-            local dist = math.floor((LocalPlayer.Character.HumanoidRootPart.Position - hrp.Position).Magnitude)
-            TargetLabel.Text = "🎯 TARGET: " .. CurrentTarget.Name .. "\n❤️ HP: " .. math.floor(hum.Health) .. " | 📏 " .. dist .. " studs"
-        end
+local AvatarImg = Instance.new("ImageLabel")
+AvatarImg.Size = UDim2.new(1, 0, 1, 0); AvatarImg.BackgroundTransparency = 1
+AvatarImg.Parent = AvatarFrame
+Instance.new("UICorner", AvatarImg).CornerRadius = UDim.new(0, 4)
+
+local InfoText = Instance.new("TextLabel")
+InfoText.Size = UDim2.new(1, -65, 1, 0); InfoText.Position = UDim2.new(0, 60, 0, 0)
+InfoText.BackgroundTransparency = 1; InfoText.Text = "Target: None"
+InfoText.TextColor3 = Color3.fromRGB(255, 255, 255); InfoText.Font = Enum.Font.Gotham
+InfoText.TextSize = 10; InfoText.TextXAlignment = Enum.TextXAlignment.Left; InfoText.TextYAlignment = Enum.TextYAlignment.Top
+InfoText.Parent = InfoFrame
+
+local ListFrame = Instance.new("ScrollingFrame")
+ListFrame.Size = UDim2.new(0.94, 0, 0, 110); ListFrame.Position = UDim2.new(0.03, 0, 0, 155)
+ListFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20); ListFrame.BorderSizePixel = 0
+ListFrame.ScrollBarThickness = 2; ListFrame.Parent = MainFrame
+Instance.new("UICorner", ListFrame).CornerRadius = UDim.new(0, 6)
+local ListLayout = Instance.new("UIListLayout", ListFrame); ListLayout.Padding = UDim.new(0, 2)
+
+local function UpdateTargetListUI()
+    for _, v in pairs(ListFrame:GetChildren()) do
+        if v:IsA("TextButton") then v:Destroy() end
+    end
+    for i, p in ipairs(Targets) do
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, -5, 0, 25)
+        btn.BackgroundColor3 = (p == CurrentTarget) and Color3.fromRGB(255, 50, 50) or Color3.fromRGB(35, 35, 35)
+        btn.Text = "  " .. p.Name .. " (HP: " .. math.floor(p.Character.Humanoid.Health) .. ")"
+        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        btn.Font = Enum.Font.Gotham; btn.TextSize = 10; btn.TextXAlignment = Enum.TextXAlignment.Left; btn.Parent = ListFrame
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
+        btn.MouseButton1Click:Connect(function()
+            TargetIndex = i; CurrentTarget = p
+            if Config.AutoCombat and Config.LockCam then StartCinematic() end
+        end)
+    end
+end
+
+local PrevBtn = Instance.new("TextButton")
+PrevBtn.Size = UDim2.new(0.45, 0, 0, 25); PrevBtn.Position = UDim2.new(0.03, 0, 0, 275)
+PrevBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40); PrevBtn.Text = "← PREV"
+PrevBtn.TextColor3 = Color3.fromRGB(200, 200, 200); PrevBtn.Font = Enum.Font.GothamBold; PrevBtn.TextSize = 10
+PrevBtn.Parent = MainFrame
+Instance.new("UICorner", PrevBtn).CornerRadius = UDim.new(0, 4)
+
+local NextBtn = Instance.new("TextButton")
+NextBtn.Size = UDim2.new(0.45, 0, 0, 25); NextBtn.Position = UDim2.new(0.52, 0, 0, 275)
+NextBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40); NextBtn.Text = "NEXT →"
+NextBtn.TextColor3 = Color3.fromRGB(200, 200, 200); NextBtn.Font = Enum.Font.GothamBold; NextBtn.TextSize = 10
+NextBtn.Parent = MainFrame
+Instance.new("UICorner", NextBtn).CornerRadius = UDim.new(0, 4)
+
+PrevBtn.MouseButton1Click:Connect(function()
+    if #Targets == 0 then return end
+    TargetIndex = TargetIndex - 1
+    if TargetIndex < 1 then TargetIndex = #Targets end
+    CurrentTarget = Targets[TargetIndex]
+    if Config.AutoCombat and Config.LockCam then StartCinematic() end
+end)
+
+NextBtn.MouseButton1Click:Connect(function()
+    if #Targets == 0 then return end
+    TargetIndex = TargetIndex + 1
+    if TargetIndex > #Targets then TargetIndex = 1 end
+    CurrentTarget = Targets[TargetIndex]
+    if Config.AutoCombat and Config.LockCam then StartCinematic() end
+end)
+
+local CamBtn = Instance.new("TextButton")
+CamBtn.Size = UDim2.new(0.45, 0, 0, 25); CamBtn.Position = UDim2.new(0.03, 0, 0, 305)
+CamBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40); CamBtn.Text = "LOCK CAM: OFF"
+CamBtn.TextColor3 = Color3.fromRGB(200, 200, 200); CamBtn.Font = Enum.Font.GothamBold; CamBtn.TextSize = 10
+CamBtn.Parent = MainFrame
+Instance.new("UICorner", CamBtn).CornerRadius = UDim.new(0, 4)
+
+CamBtn.MouseButton1Click:Connect(function()
+    Config.LockCam = not Config.LockCam
+    CamBtn.Text = "LOCK CAM: " .. (Config.LockCam and "ON" or "OFF")
+    if Config.LockCam then
+        CamBtn.BackgroundColor3 = Color3.fromRGB(0, 150, 0)
     else
-        TargetLabel.Text = "🎯 TARGET: None\nĐang quét mục tiêu..."
+        CamBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+        Workspace.CurrentCamera.CameraType = defaultCamType
     end
 end)
 
--- Nút Mở Setting
-local SettingBtn = Instance.new("TextButton")
-SettingBtn.Size = UDim2.new(0.94, 0, 0, 25); SettingBtn.Position = UDim2.new(0.03, 0, 0, 155)
-SettingBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40); SettingBtn.Text = "⚙️ CÀI ĐẶT MACRO [ SETTING ]"
-SettingBtn.TextColor3 = Color3.fromRGB(200, 200, 200); SettingBtn.Font = Enum.Font.GothamBold; SettingBtn.TextSize = 11; SettingBtn.Parent = MainFrame
-Instance.new("UICorner", SettingBtn).CornerRadius = UDim.new(0, 4)
+local NoclipBtn = Instance.new("TextButton")
+NoclipBtn.Size = UDim2.new(0.45, 0, 0, 25); NoclipBtn.Position = UDim2.new(0.52, 0, 0, 305)
+NoclipBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40); NoclipBtn.Text = "NOCLIP: OFF"
+NoclipBtn.TextColor3 = Color3.fromRGB(200, 200, 200); NoclipBtn.Font = Enum.Font.GothamBold; NoclipBtn.TextSize = 10
+NoclipBtn.Parent = MainFrame
+Instance.new("UICorner", NoclipBtn).CornerRadius = UDim.new(0, 4)
 
--- Bảng Setting
-local SettingsFrame = Instance.new("ScrollingFrame")
-SettingsFrame.Size = UDim2.new(0.94, 0, 0, 150); SettingsFrame.Position = UDim2.new(0.03, 0, 0, 185)
-SettingsFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20); SettingsFrame.BorderSizePixel = 0; SettingsFrame.ScrollBarThickness = 2
-SettingsFrame.Visible = false; SettingsFrame.Parent = MainFrame
-Instance.new("UICorner", SettingsFrame).CornerRadius = UDim.new(0, 6)
-local SLayout = Instance.new("UIListLayout", SettingsFrame); SLayout.Padding = UDim.new(0, 2); SLayout.SortOrder = Enum.SortOrder.LayoutOrder
+NoclipBtn.MouseButton1Click:Connect(function()
+    Config.Noclip = not Config.Noclip
+    NoclipBtn.Text = "NOCLIP: " .. (Config.Noclip and "ON" or "OFF")
+    if Config.Noclip then
+        NoclipBtn.BackgroundColor3 = Color3.fromRGB(0, 150, 0)
+    else
+        NoclipBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    end
+end)
 
-SettingBtn.MouseButton1Click:Connect(function() SettingsFrame.Visible = not SettingsFrame.Visible end)
+local SpeedLabel = Instance.new("TextLabel")
+SpeedLabel.Size = UDim2.new(1, -10, 0, 20); SpeedLabel.Position = UDim2.new(0, 5, 0, 335)
+SpeedLabel.BackgroundTransparency = 1; SpeedLabel.Text = "Fly Speed: " .. Config.FlySpeed
+SpeedLabel.TextColor3 = Color3.fromRGB(200, 200, 200); SpeedLabel.Font = Enum.Font.Gotham
+SpeedLabel.TextSize = 10; SpeedLabel.Parent = MainFrame
 
-local function CreateCheckbox(parent, slotName, keyName)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0.48, -5, 0, 25); btn.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
-    btn.Text = " " .. slotName .. " - " .. keyName; btn.TextColor3 = Color3.fromRGB(200, 200, 200)
-    btn.Font = Enum.Font.Gotham; btn.TextSize = 10; btn.TextXAlignment = Enum.TextXAlignment.Left
-    btn.Parent = parent
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
-    
-    local box = Instance.new("Frame")
-    box.Size = UDim2.new(0, 12, 0, 12); box.Position = UDim2.new(1, -16, 0.5, -6)
-    box.BackgroundColor3 = Config.Macro[slotName][keyName] and Color3.fromRGB(50, 255, 50) or Color3.fromRGB(255, 50, 50)
-    box.Parent = btn; Instance.new("UICorner", box).CornerRadius = UDim.new(0, 2)
-    
-    btn.MouseButton1Click:Connect(function()
-        Config.Macro[slotName][keyName] = not Config.Macro[slotName][keyName]
-        box.BackgroundColor3 = Config.Macro[slotName][keyName] and Color3.fromRGB(50, 255, 50) or Color3.fromRGB(255, 50, 50)
-    end)
-end
+local SpeedMinus = Instance.new("TextButton")
+SpeedMinus.Size = UDim2.new(0.2, 0, 0, 25); SpeedMinus.Position = UDim2.new(0.03, 0, 0, 360)
+SpeedMinus.BackgroundColor3 = Color3.fromRGB(40, 40, 40); SpeedMinus.Text = "-"
+SpeedMinus.TextColor3 = Color3.fromRGB(255, 255, 255); SpeedMinus.Font = Enum.Font.GothamBold; SpeedMinus.TextSize = 14
+SpeedMinus.Parent = MainFrame
+Instance.new("UICorner", SpeedMinus).CornerRadius = UDim.new(0, 4)
 
-local s1 = Instance.new("TextLabel") s1.Size = UDim2.new(1,0,0,15) s1.BackgroundTransparency = 1 s1.Text = "SLOT 1 (Võ)" s1.TextColor3 = Color3.fromRGB(255,255,255) s1.Font = Enum.Font.GothamBold s1.TextSize = 10 s1.Parent = SettingsFrame
-CreateCheckbox(SettingsFrame, "Slot1", "Z") CreateCheckbox(SettingsFrame, "Slot1", "X") CreateCheckbox(SettingsFrame, "Slot1", "C")
+local SpeedPlus = Instance.new("TextButton")
+SpeedPlus.Size = UDim2.new(0.2, 0, 0, 25); SpeedPlus.Position = UDim2.new(0.25, 0, 0, 360)
+SpeedPlus.BackgroundColor3 = Color3.fromRGB(40, 40, 40); SpeedPlus.Text = "+"
+SpeedPlus.TextColor3 = Color3.fromRGB(255, 255, 255); SpeedPlus.Font = Enum.Font.GothamBold; SpeedPlus.TextSize = 14
+SpeedPlus.Parent = MainFrame
+Instance.new("UICorner", SpeedPlus).CornerRadius = UDim.new(0, 4)
 
-local s2 = Instance.new("TextLabel") s2.Size = UDim2.new(1,0,0,15) s2.BackgroundTransparency = 1 s2.Text = "SLOT 2 (Trái)" s2.TextColor3 = Color3.fromRGB(255,255,255) s2.Font = Enum.Font.GothamBold s2.TextSize = 10 s2.Parent = SettingsFrame
-CreateCheckbox(SettingsFrame, "Slot2", "Z") CreateCheckbox(SettingsFrame, "Slot2", "X") CreateCheckbox(SettingsFrame, "Slot2", "C") CreateCheckbox(SettingsFrame, "Slot2", "V")
+SpeedMinus.MouseButton1Click:Connect(function()
+    Config.FlySpeed = math.max(50, Config.FlySpeed - 25)
+    Config.BoostSpeed = Config.FlySpeed * 2.33
+    SpeedLabel.Text = "Fly Speed: " .. Config.FlySpeed
+end)
 
-local s3 = Instance.new("TextLabel") s3.Size = UDim2.new(1,0,0,15) s3.BackgroundTransparency = 1 s3.Text = "SLOT 3 (Kiếm)" s3.TextColor3 = Color3.fromRGB(255,255,255) s3.Font = Enum.Font.GothamBold s3.TextSize = 10 s3.Parent = SettingsFrame
-CreateCheckbox(SettingsFrame, "Slot3", "Z") CreateCheckbox(SettingsFrame, "Slot3", "X")
+SpeedPlus.MouseButton1Click:Connect(function()
+    Config.FlySpeed = math.min(1000, Config.FlySpeed + 25)
+    Config.BoostSpeed = Config.FlySpeed * 2.33
+    SpeedLabel.Text = "Fly Speed: " .. Config.FlySpeed
+end)
 
-local s4 = Instance.new("TextLabel") s4.Size = UDim2.new(1,0,0,15) s4.BackgroundTransparency = 1 s4.Text = "SLOT 4 (Súng)" s4.TextColor3 = Color3.fromRGB(255,255,255) s4.Font = Enum.Font.GothamBold s4.TextSize = 10 s4.Parent = SettingsFrame
-CreateCheckbox(SettingsFrame, "Slot4", "Z") CreateCheckbox(SettingsFrame, "Slot4", "X")
+-- ==========================================
+-- 10. UPDATE UI LOOP
+-- ==========================================
+task.spawn(function()
+    while task.wait(0.5) do
+        pcall(UpdateTargetListUI)
+        if CurrentTarget and CurrentTarget.Character and CurrentTarget.Character:FindFirstChild("Humanoid") then
+            local hum = CurrentTarget.Character.Humanoid
+            local myHRP = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            local tHRP = CurrentTarget.Character:FindFirstChild("HumanoidRootPart")
+            local dist = (myHRP and tHRP) and math.floor((tHRP.Position - myHRP.Position).Magnitude) or 0
+            InfoText.Text = string.format("Target: %s\nHP: %d / %d\nDist: %d studs",
+                CurrentTarget.Name,
+                math.floor(hum.Health),
+                math.floor(hum.MaxHealth),
+                dist
+            )
+            pcall(function()
+                AvatarImg.Image = Players:GetUserThumbnailAsync(CurrentTarget.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+            end)
+        else
+            InfoText.Text = "Target: None"
+            AvatarImg.Image = ""
+        end
+    end
+end)
 
--- Nút Tiện Ích (Utils)
-local UtilsFrame = Instance.new("Frame")
-UtilsFrame.Size = UDim2.new(0.94, 0, 0, 30); UtilsFrame.Position = UDim2.new(0.03, 0, 0, 340)
-UtilsFrame.BackgroundTransparency = 1; UtilsFrame.Parent = MainFrame
+-- ==========================================
+-- 11. CLEANUP ON DEATH
+-- ==========================================
+LocalPlayer.CharacterAdded:Connect(function()
+    task.wait(1)
+    if Config.AutoCombat then
+        InitFly()
+    end
+end)
 
-local function CreateUtilBtn(text, posX, callback)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0.23, 0, 1, 0); btn.Position = UDim2.new(posX, 0, 0, 0)
-    btn.BackgroundColor3 = Color3.fromRGB(40, 40, 40); btn.Text = text; btn.TextColor3 = Color3.fromRGB(200, 200, 200)
-    btn.Font = Enum.Font.Gotham; btn.TextSize = 9; btn.Parent = UtilsFrame
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
-    btn.MouseButton1Click:Connect(function()
-        callback()
-        btn.BackgroundColor3 = Color3.fromRGB(80, 80, 80); task.wait(0.1); btn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-    end)
-end
-
-CreateUtilBtn("Noclip", 0, function() Config.Noclip = not Config.Noclip end)
-CreateUtilBtn("Fly", 0.25, function() Config.Fly = not Config.Fly ToggleFly() end)
-CreateUtilBtn("NoStun", 0.5, function() Config.NoStun = not Config.NoStun end)
-CreateUtilBtn("FixLag", 0.75, function() Config.FixLag = not Config.FixLag ToggleFixLag() end)
-
-print("DZ Auto Combat v4 Loaded Successfully!")
+print("[DZ] Auto Bounty v8.5 loaded! (Circular Orbit + Foggy Map)")
