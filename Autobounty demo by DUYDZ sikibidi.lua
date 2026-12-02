@@ -17,10 +17,10 @@ local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 -- ==========================================
 local Config = {
     Hash = "203eed6e",
-    TargetHP = 7000,
-    FlySpeed = 150,
+    TargetHP = 5000,
+    FlySpeed = 375,
     BoostSpeed = 350,
-    MinDistance = 40,
+    MinDistance = 50,
     CinematicDuration = 5,
     AutoCombat = false,
     LockCam = false,
@@ -30,7 +30,7 @@ local Config = {
     OrbitBobbing = 5,
     DodgeDistance = 150,
     DodgeDuration = 2,
-    DodgeOrbitRadius = 150,
+    DodgeOrbitRadius = 200,
     DodgeOrbitSpeed = 20,
 }
 
